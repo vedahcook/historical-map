@@ -1585,10 +1585,9 @@ function renderPlacePop(m) {
   pop.setAttribute('aria-label', I ? I.n : p.n);
   const body = phone ? pop.querySelector('.sbody') : pop;
   pop.querySelector('.x').onclick = ev => { ev.stopPropagation(); closePlace(); };
-  pop.querySelector('.seey').onclick = ev => {      // the map in the item's year, highlighting whoever held the item's spot
-    ev.stopPropagation(); if (!I) return; stop(); place = it.ci != null ? { x: I.x, y: I.yk, city: it.ci } : { x: I.x, y: I.yk, pl: it.pl }; popClosed = false;
-    keepPop = [pop.offsetLeft, pop.offsetTop]; setYear(I.y); keepPop = null;
-    drawPin(); drawDim(); drawLabels(); drawBadges(); drawCities(); renderTimeline(); renderPop();
+  pop.querySelector('.seey').onclick = ev => {      // the map in the item's year, opened beside this pane (the pane slides left)
+    ev.stopPropagation(); if (!I) return; stop();
+    openItem(liveIdx(), it.ci != null ? { c: it.ci, y: I.y, q: it.q } : { pl: it.pl || p.id, y: I.y });
   };
   const pb = pop.querySelector('.pbig'); if (pb && I && I.pic) pb.onclick = ev => { ev.stopPropagation(); const q = I.pic;
     openBig(eimgUrl(q, 1280), q[1], q[2], I.n, I.n, `By ${esc(eimgWho(q))}. ${licHtml({ lic: q[4] })}. File: <a href="${commonsUrl(q[0])}" target="_blank" rel="noopener">${esc(q[0])}</a> on Wikimedia Commons.`); };
@@ -2673,7 +2672,12 @@ function renderAlts() {
   card.innerHTML = `<h2>Other borders in ${year}</h2><p class="hint">Another source draws these areas differently. Pick one to outline it on the map and see what each source says.</p>` +
     `<ol class="alist">${list.map((a, n) => `<li><button type="button" data-a="${a.i}" aria-expanded="${a.i === selAlt}"><span class="n">${n + 1}</span><span><span class="t">${esc(altTitle(a))}</span><br><span class="d">${esc(SRCNAME[a.src])} · ${years(a)} · ${fmt(a.km2)} km²</span></span></button>` +
       (a.i === selAlt ? `<div class="altdetail">${altText(a)}</div>` : '') + `</li>`).join('')}</ol>`;
-  card.querySelectorAll('.alist button').forEach(b => b.onclick = () => selectAlt(+b.dataset.a, true));
+  // a picked border opens a map of it on the right; the list slides left (Veda, November 27: a link in a pane that
+  // points to a map opens that map beside the pane)
+  card.querySelectorAll('.alist button').forEach(b => b.onclick = () => {
+    const i = TRAIL.findIndex(s => s.k === 'alts');
+    if (i >= 0) openItem(i, { alt: +b.dataset.a, y: year }); else selectAlt(+b.dataset.a, true);
+  });
 }
 
 // ---------- hover: no popup, just a pointer over cities ----------
@@ -3120,13 +3124,16 @@ async function openItem(i, it) {
   if (!E.ready) { loadEra(E); try { await E.loading; } catch (e) { return; } if (!E.ready) return; }
   const st = { year: y, view: view.slice(), place: null, selCity: null, selPlace: null, plItem: null, plThread: null, selAlt: null, popClosed: true, paneHeld: true, pendCard: null };
   let title, fit;
-  if (it.c != null) {
+  if (it.alt != null) {      // another source's border: outlined, the map fitted to it
+    const a = ALTS[it.alt]; if (!a || !a.f) return;
+    st.selAlt = a.i; title = `${altTitle(a)}, ${y}`; fit = () => fitBox(a.f.bb);
+  } else if (it.c != null) {
     const c = CITIES[it.c]; st.place = { x: c.x, y: c.y, city: c.i }; st.selCity = c.i; title = `${c.n}, ${y}`;
     if (it.q && CEV) { const e = (CEV[c.i] || []).find(e => e.q === it.q); if (e) st.pendCard = { tab: 'ev', e }; }
     fit = () => fitBox([c.x - 170, c.y - 120, c.x + 170, c.y + 120], 24);
   } else if (it.pl) {
     const p = PLBY && PLBY.get(it.pl); if (!p) return;
-    st.place = { x: p.x, y: p.yk, pl: p.id }; st.selPlace = p.id; title = `${p.n}`;
+    st.place = { x: p.x, y: p.yk, pl: p.id }; st.selPlace = p.id; title = `${p.n}, ${y}`;
     fit = () => fitBox([p.x - 170, p.yk - 120, p.x + 170, p.yk + 120], 24);
   } else {
     const pt = pointIn(it.u, y); if (!pt) return;
