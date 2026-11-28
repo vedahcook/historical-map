@@ -860,7 +860,7 @@ let shown = view;
 const pxPerKm = () => svg.getBoundingClientRect().width / shown[2];
 function applyView() {
   shown = fitAspect(view);
-  svg.setAttribute('viewBox', shown.map(v => v.toFixed(2)).join(' '));
+  svg.setAttribute('viewBox', shown.map(v => v.toFixed(5)).join(' '));      // (to the centimeter: rounding to 10 m shook the map by a few pixels at street scale)
   const s = 1 / pxPerKm();
   // patterns keep the same size on screen at any zoom: stripes every 7 px; the crosshatch sparser and finer, so names stay readable
   for (const id in patterns) {
@@ -871,7 +871,7 @@ function applyView() {
   drawTerrain(); drawLabels(); drawBadges(); drawPin(); drawCities(); drawDeep();
 }
 function zoomAt(f, cx, cy) {
-  const [x, y, w, h] = view; const nw = Math.min(Math.max(w / f, deepOn ? 0.8 : 40), VB0[2] * 1.3), k = nw / w;
+  const [x, y, w, h] = view; const nw = Math.min(Math.max(w / f, deepOn ? 0.3 : 40), VB0[2] * 1.3), k = nw / w;
   view = [cx - (cx - x) * k, cy - (cy - y) * k, w * k, h * k]; applyView();
 }
 function toMap(ev) { const r = svg.getBoundingClientRect(); return [shown[0] + (ev.clientX - r.left) / r.width * shown[2], shown[1] + (ev.clientY - r.top) / r.height * shown[3]]; }
@@ -2658,17 +2658,21 @@ function fitUnit(u) {
   popReserve = best.side;
   animateTo([(bb[0] + bb[2]) / 2 - px / s, (bb[1] + bb[3]) / 2 - py / s, W / s, H / s]);
 }
-function animateTo(t) {
+function animateTo(t, then) {
   cancelAnimationFrame(anim);
-  const v0 = shown.slice(), T = 450;
-  const done = () => { animating = false; view = t; applyView(); renderPop(); };
+  const v0 = shown.slice(), r = t[2] / v0[2], T = Math.min(1300, 450 + 110 * Math.abs(Math.log2(r)));
+  const done = () => { animating = false; view = t; applyView(); renderPop(); if (then) then(); };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
   animating = true; const t0 = performance.now();
   const c0 = [v0[0] + v0[2] / 2, v0[1] + v0[3] / 2], c1 = [t[0] + t[2] / 2, t[1] + t[3] / 2];
+  // a change of scale is a zoom about the one point that stays put on screen, so nothing swings out and back;
+  // the center moves in step with the scale (straight, linear in the view's width)
+  const zoomy = Math.abs(r - 1) > 0.05;
   const step = now => {
     const q = Math.min(1, (now - t0) / T); if (q >= 1) return done();
     const e = q < 0.5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2;
-    const w = v0[2] * Math.pow(t[2] / v0[2], e), h = w * t[3] / t[2], cx = c0[0] + (c1[0] - c0[0]) * e, cy = c0[1] + (c1[1] - c0[1]) * e;
+    const w = v0[2] * Math.pow(r, e), h = w * t[3] / t[2], f = zoomy ? (w - v0[2]) / (t[2] - v0[2]) : e;
+    const cx = c0[0] + (c1[0] - c0[0]) * f, cy = c0[1] + (c1[1] - c0[1]) * f;
     view = [cx - w / 2, cy - h / 2, w, h]; applyView(); anim = requestAnimationFrame(step);
   };
   anim = requestAnimationFrame(step);
@@ -2811,7 +2815,7 @@ function loadDeep() {
 // the map switches between the two. Engraved plans are not surveys: places can sit a few hundred meters off.
 const OLDPLANS = [
   { src: 'paris1790.webp', x: 3755.4176, y: -2894.1904, w: 9.97, h: 9.0525 },        // Mondhare et Jean, 1790
-  { src: 'versailles1763.webp', x: 3739.4099, y: -2888.8852, w: 6.49, h: 6.054 },     // Mondhare, 1763
+  { src: 'versailles1763.webp', x: 3739.4099, y: -2888.8852, w: 6.4908, h: 6.054 },     // Mondhare, 1763
 ];
 var planOn = true;      // (var: drawDeep may run before this line)
 function drawPlans() {
@@ -2864,12 +2868,33 @@ function deepAt(ev) {
   return best;
 }
 // fit an event's box on screen (leaving room for the date in the corner)
+// (Veda, November 27: "zoom in way more to the locations in Paris and Versailles. When moving between Paris and
+// Versailles, zoom out and back in to keep the user oriented.") A spot in Paris or Versailles is shown about 1.3 km
+// across, a few streets; journeys and places beyond keep their own box. Going to a spot that is not on screen, the map
+// first draws back far enough to show both places, then goes in.
+const DEEP_CLOSE = 1.3;
+function deepBox(e) {
+  if (e.route || e.box[2] - e.box[0] > 30) return e.box;
+  const [x, y] = e.p, h = DEEP_CLOSE / 2;
+  return [x - h, y - h * 0.75, x + h, y + h * 0.75];
+}
+function viewFor(b) {
+  const sr = svg.getBoundingClientRect(), W = sr.width, H = sr.height, M = Math.min(36, W * 0.06), top = 34;
+  const s = Math.min((W - 2 * M) / (b[2] - b[0]), (H - 2 * M - top) / (b[3] - b[1]));
+  const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2 - top / 2 / s;
+  return [cx - W / 2 / s, cy - H / 2 / s, W / s, H / s];
+}
 function deepFit(e) {
   const sr = svg.getBoundingClientRect(); if (!sr.width) return;
-  const [x0, y0, x1, y1] = e.box, W = sr.width, H = sr.height, M = Math.min(36, W * 0.06), top = 34;
-  const s = Math.min((W - 2 * M) / (x1 - x0), (H - 2 * M - top) / (y1 - y0));
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - top / 2 / s;
-  animateTo([cx - W / 2 / s, cy - H / 2 / s, W / s, H / s]);
+  const b = deepBox(e), t = viewFor(b), v = shown;
+  const c0 = [v[0] + v[2] / 2, v[1] + v[3] / 2], c1 = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+  const far = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) > 0.6 * Math.max(v[2], t[2]);
+  if (!far || !deepOn) return animateTo(t);
+  // out to where the place we leave and the place we go both show, then in
+  const h = Math.min(v[2], 6) / 2, u = [Math.min(c0[0] - h, b[0]), Math.min(c0[1] - h, b[1]), Math.max(c0[0] + h, b[2]), Math.max(c0[1] + h, b[3])];
+  const pad = Math.max(u[2] - u[0], u[3] - u[1]) * 0.12, mid = viewFor([u[0] - pad, u[1] - pad, u[2] + pad, u[3] + pad]);
+  if (mid[2] <= v[2] * 1.2) return animateTo(t);      // already that far out: straight in
+  animateTo(mid, () => setTimeout(() => { if (deepOn && DEEP.events[deepSel] === e) animateTo(t); }, 250));
 }
 // keep France highlighted: the spot is Paris, found again in each era's map
 function deepFocus() {

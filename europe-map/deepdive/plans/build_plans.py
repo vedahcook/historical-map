@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 PLANS = {
   # file, angle the sheet was turned to read it straight (degrees), the frame's inside in that turned quarter-size image
   'paris1790': ('G5834_P3_1790_M6.tif', 22.75, (630, 660, 1926, 1592), 2.5),
-  'versailles1763': ('G5834_V4E63_1763_M6_SDE.tif', 22.25, (790, 874, 2430, 2175), 2.0),
+  'versailles1763': ('G5834_V4E63_1763_M6_SDE.tif', 22.25, (790, 874, 2430, 2175), 1.2),
 }
 out = {}
 for key, (f, ang, (x0, y0, x1, y1), res) in PLANS.items():
