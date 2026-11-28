@@ -2666,28 +2666,37 @@ function fitUnit(u) {
   popReserve = best.side;
   animateTo([(bb[0] + bb[2]) / 2 - px / s, (bb[1] + bb[3]) / 2 - py / s, W / s, H / s]);
 }
-// One smooth movement from the view on screen to t, after van Wijk and Nuij ("Smooth and efficient zooming and
-// panning", 2003; the path d3's zoom uses): going somewhere far, the map draws back as it travels and comes in at
-// the end, in one motion with no stop in the middle. A plain zoom stays about its center.
-function zoomPath(p0, p1, rho = 1.5) {
-  const [ux0, uy0, w0] = p0, [ux1, uy1, w1] = p1, dx = ux1 - ux0, dy = uy1 - uy0, d2 = dx * dx + dy * dy, r2 = rho * rho;
-  if (d2 < 1e-10) { const S = Math.log(w1 / w0) / rho; return { S: Math.abs(S), at: q => [ux0, uy0, w0 * Math.exp(rho * q * S)] }; }
-  const d1 = Math.sqrt(d2), b0 = (w1 * w1 - w0 * w0 + r2 * r2 * d2) / (2 * w0 * r2 * d1), b1 = (w1 * w1 - w0 * w0 - r2 * r2 * d2) / (2 * w1 * r2 * d1);
-  const z0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0), z1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1), S = (z1 - z0) / rho;
-  return { S, at: q => { const s = q * S, c = Math.cosh(z0), u = w0 / (r2 * d1) * (c * Math.tanh(rho * s + z0) - Math.sinh(z0)); return [ux0 + u * dx, uy0 + u * dy, w0 * c / Math.cosh(rho * s + z0)]; } };
+// One smooth movement from the view on screen to t (Veda, November 27: "more like it's moving up and back down in an
+// arc rather than a V"). The view's scale follows a parabola: going somewhere far it rises steadily, slows over the top
+// (high enough that both places are on screen) and comes down the same way. The center moves at a steady speed on
+// screen, so most of the travel happens up high and little near the ground. Speed eases in and out at the very ends.
+function arcPath(v0, t) {
+  const c0 = [v0[0] + v0[2] / 2, v0[1] + v0[3] / 2], c1 = [t[0] + t[2] / 2, t[1] + t[3] / 2];
+  const a0 = Math.log(v0[2]), a1 = Math.log(t[2]), dist = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]);
+  const top = Math.log(Math.max(v0[2], t[2], dist * 1.6));
+  let k = 0;
+  if (top > Math.max(a0, a1) + 0.05) {      // how high the parabola must bow for its peak to reach the top
+    const peak = k => { const tt = Math.min(1, Math.max(0, 0.5 + (a1 - a0) / (8 * k))); return a0 + (a1 - a0) * tt + 4 * k * tt * (1 - tt); };
+    let lo = 0, hi = 20; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (peak(m) < top) lo = m; else hi = m; } k = hi;
+  }
+  const alt = u => a0 + (a1 - a0) * u + 4 * k * u * (1 - u);
+  // the center's progress in step with the view's width, so it moves at one speed on screen
+  const N = 240, F = [0]; for (let i = 1; i <= N; i++) F.push(F[i - 1] + Math.exp(alt((i - 0.5) / N)));
+  const f = u => { const x = u * N, i = Math.min(N - 1, Math.floor(x)); return (F[i] + (F[i + 1] - F[i]) * (x - i)) / F[N]; };
+  const climb = (Math.max(alt(0.5), top) - Math.min(a0, a1)) / Math.LN2;      // in doublings of scale
+  return { T: Math.max(450, Math.min(2600, 500 + 380 * climb + (k ? 300 : 0))), at: u => { const w = Math.exp(alt(u)), g = f(u); return [c0[0] + (c1[0] - c0[0]) * g, c0[1] + (c1[1] - c0[1]) * g, w]; } };
 }
+const easeEnds = (q, r = 0.16) => { const v = 1 / (1 - r); return q < r ? v * q * q / (2 * r) : q > 1 - r ? 1 - v * (1 - q) * (1 - q) / (2 * r) : v * (q - r / 2); };
 function animateTo(t, then) {
   cancelAnimationFrame(anim); clearTimeout(fullTimer);
   const v0 = shown.slice(), aspect = t[3] / t[2];
   const done = () => { animating = false; svg.classList.remove('moving'); view = t; applyView(); renderPop(); if (then) then(); };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
-  const P = zoomPath([v0[0] + v0[2] / 2, v0[1] + v0[3] / 2, v0[2]], [t[0] + t[2] / 2, t[1] + t[3] / 2, t[2]]);
-  const T = Math.max(450, Math.min(2200, P.S * 700));
+  const P = arcPath(v0, t);
   animating = true; const t0 = performance.now();
   const step = now => {
-    const q = Math.min(1, (now - t0) / T); if (q >= 1) return done();
-    const e = q < 0.5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2;      // eased in and out, once
-    const [cx, cy, w] = P.at(e), h = w * aspect;
+    const q = Math.min(1, (now - t0) / P.T); if (q >= 1) return done();
+    const [cx, cy, w] = P.at(easeEnds(q)), h = w * aspect;
     view = [cx - w / 2, cy - h / 2, w, h]; applyViewLight(); anim = requestAnimationFrame(step);
   };
   anim = requestAnimationFrame(step);
@@ -2901,7 +2910,7 @@ function viewFor(b) {
 }
 function deepFit(e) {
   const sr = svg.getBoundingClientRect(); if (!sr.width) return;
-  animateTo(viewFor(deepBox(e)));      // (between Paris and Versailles the path itself draws back to show both, then comes in)
+  animateTo(viewFor(deepBox(e)));      // (between Paris and Versailles the arc rises until both show, then comes down)
 }
 // keep France highlighted: the spot is Paris, found again in each era's map
 function deepFocus() {
