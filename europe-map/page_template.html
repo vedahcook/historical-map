@@ -520,7 +520,12 @@ body.deep .timebar { display: none; }
 body.deep .mapcol { grid-template-rows: minmax(0, 1fr); }
 body.deep .panel > .card:not(.deeppanel) { display: none; }
 body.deep #pin { display: none; }
-body.deep .mapbtns { display: none; }
+.mapbtns .deeponly { display: none; }
+body.deep .mapbtns button:not(.deeponly) { display: none; }
+body.deep .mapbtns .deeponly { display: inline-flex; }
+#oldplans image { opacity: 0.94; }
+:root[data-theme="dark"] #oldplans image { filter: brightness(0.82) sepia(0.15); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #oldplans image { filter: brightness(0.82) sepia(0.15); } }
 body.deep .yearstamp { font-size: 1.5rem; }
 /* zoomed in on a city: country names and terrain names would sit on the streets */
 svg.deepnear #fills { opacity: 0.4; }      /* at city scale the country's color steps back, so streets and blocks read */
@@ -621,6 +626,7 @@ ol.dtl::before { content: ''; position: absolute; left: 5px; top: 10px; bottom: 
           <g id="lakes2"></g>
           <path id="rivers" class="rivers"></path>
           <g id="rivers2"></g>
+          <g id="oldplans" visibility="hidden"></g>
           <g id="paris" visibility="hidden"></g>
           <path id="vborders" class="vborders"></path>
           <path id="borders" class="borders"></path>
@@ -643,7 +649,7 @@ ol.dtl::before { content: ''; position: absolute; left: 5px; top: 10px; bottom: 
           <button type="button" id="zreset" aria-label="Show all of Europe" title="Show all of Europe">⤢</button>
           <button type="button" id="terrain" class="tog" aria-pressed="true" aria-label="Terrain: shaded relief and the names of seas, lakes, rivers, mountains and plains" title="Terrain and physical names"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 16.5 7 7.2l2.6 4.3 1.9-2.9 7 7.9z"/><path d="M5.6 9.6 7 7.2l1.5 2.4-1.5-.6z" style="fill:var(--surface);opacity:.75"/></svg></button>
         </div>
-        <div class="mapbtns" id="mapbtns"><button type="button" data-open="key" aria-pressed="false">Key</button><button type="button" data-open="alts" id="altbtn" aria-pressed="false">Other borders <span class="cnt" id="altcnt">0</span></button><button type="button" data-open="about" aria-pressed="false">About</button></div>
+        <div class="mapbtns" id="mapbtns"><button type="button" data-open="key" aria-pressed="false">Key</button><button type="button" data-open="alts" id="altbtn" aria-pressed="false">Other borders <span class="cnt" id="altcnt">0</span></button><button type="button" data-open="about" aria-pressed="false">About</button><button type="button" id="planbtn" class="deeponly" aria-pressed="true" title="Show the period engraved plans of Paris (1790) and Versailles (1763), or ALPAGE's street blocks">Old plans</button></div>
         <div class="yearstamp num" id="stamp" aria-hidden="true">1815</div>
         <div class="loading" id="loading" role="status" hidden></div>
       </div>
@@ -2796,6 +2802,20 @@ function loadDeep() {
   return loadDeep.p || (loadDeep.p = fetch('deep-frrev.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(d => (DEEP = d)).catch(e => { loadDeep.p = null; throw e; }));
 }
+// Old plans (November 27, 2026, Veda: "the current one is a bit dry"): period engravings from the Harvard Map
+// Collection, already georeferenced there, reprojected to the map's own km and cut to each plan's frame
+// (deepdive/plans/build_plans.py). Shown under the events when zoomed in, in place of ALPAGE's blocks; the button on
+// the map switches between the two. Engraved plans are not surveys: places can sit a few hundred meters off.
+const OLDPLANS = [
+  { src: 'paris1790.webp', x: 3755.4176, y: -2894.1904, w: 9.97, h: 9.0525 },        // Mondhare et Jean, 1790
+  { src: 'versailles1763.webp', x: 3739.4099, y: -2888.8852, w: 6.49, h: 6.054 },     // Mondhare, 1763
+];
+var planOn = true;      // (var: drawDeep may run before this line)
+function drawPlans() {
+  const g = $('oldplans'); if (g.childNodes.length) return;
+  for (const p of OLDPLANS) el('image', { href: p.src, x: p.x, y: p.y, width: p.w, height: p.h, preserveAspectRatio: 'none', class: 'oldplan' }, g);
+}
+$('planbtn').onclick = () => { planOn = !planOn; $('planbtn').setAttribute('aria-pressed', String(planOn)); drawDeep(); };
 // Paris in 1791: flat rings of map km, drawn once (shown only when zoomed in)
 function drawParis() {
   const g = $('paris'); if (g.childNodes.length || !DEEP) return;
@@ -2808,7 +2828,10 @@ function drawParis() {
 function drawDeep() {
   const g = $('deep'); g.textContent = ''; deepDots = [];
   svg.classList.toggle('deepnear', deepOn && shown[2] < 150); svg.classList.toggle('deepclose', deepOn && shown[2] < 60);
-  $('paris').setAttribute('visibility', deepOn && shown[2] < 120 ? 'visible' : 'hidden');
+  const near = deepOn && shown[2] < 120;
+  if (near && planOn) drawPlans();
+  $('oldplans').setAttribute('visibility', near && planOn ? 'visible' : 'hidden');
+  $('paris').setAttribute('visibility', near && !planOn ? 'visible' : 'hidden');
   const k = pxPerKm(); if (!deepOn || !DEEP || !k) return;
   const ev = DEEP.events, cur = ev[deepSel], sr = svg.getBoundingClientRect();
   ev.forEach((e, i) => {
@@ -2880,7 +2903,7 @@ function renderDeepPanel(scroll) {
     `<div class="dstep"><button type="button" data-go="${deepSel - 1}"${deepSel ? '' : ' disabled'}>‹ Earlier</button><span class="num">${deepSel + 1} of ${n}</span>` +
     `<button type="button" data-go="${deepSel + 1}"${deepSel < n - 1 ? '' : ' disabled'}>Later ›</button></div>` +
     `<article class="dpage"><div class="dwhen num">${esc(deepDate(e.d))}</div><h3>${esc(e.t)}</h3><div class="dwhere">${esc(e.at)}</div>${deepDetail(e)}</article>` +
-    `<p class="dcred">Paris in 1791: city blocks and the Seine © ALPAGE: Paul Rouet (Open Database License). Podcast: The Rest Is History, The French Revolution, season 1; the times open its YouTube channel at that moment. Pictures: Wikimedia Commons. Descriptions are our own.</p>`;
+    `<p class="dcred">Old plans: Paris, <i>Plan de la ville et faubourg de Paris</i>, Mondhare et Jean, 1790; Versailles, <i>Plan général de Versailles du petit parc et de ses dépendances</i>, Mondhare, 1763; scans georeferenced by the Harvard Map Collection, Harvard College Library. Paris in 1791: city blocks and the Seine © ALPAGE: Paul Rouet (Open Database License). Podcast: The Rest Is History, The French Revolution, season 1; the times open its YouTube channel at that moment. Pictures: Wikimedia Commons. Descriptions are our own.</p>`;
   deepPanel.querySelectorAll('[data-go]').forEach(b => b.onclick = () => deepSelect(+b.dataset.go));
   const pb = deepPanel.querySelector('.dbig');
   if (pb && e.pic) pb.onclick = () => { const q = e.pic; openBig(eimgUrl(q, 1280), q[1], q[2], e.t, e.t, `By ${esc(eimgWho(q))}. ${licHtml({ lic: q[4] })}. File: <a href="${commonsUrl(q[0])}" target="_blank" rel="noopener">${esc(q[0])}</a> on Wikimedia Commons.`); };
@@ -2904,7 +2927,7 @@ async function enterDeep(id) {
 function exitDeep() {
   deepOn = false; document.body.classList.remove('deep'); deepPanel.hidden = true;
   deepBtn.textContent = 'Deep dive: The French Revolution'; deepBtn.setAttribute('aria-pressed', 'false');
-  $('deep').textContent = ''; deepDots = []; svg.classList.remove('deepnear', 'deepclose'); $('paris').setAttribute('visibility', 'hidden');
+  $('deep').textContent = ''; deepDots = []; svg.classList.remove('deepnear', 'deepclose'); $('paris').setAttribute('visibility', 'hidden'); $('oldplans').setAttribute('visibility', 'hidden');
   const p = deepPrev || { year, view: START.slice(), place: null }; deepPrev = null;
   place = p.place; popClosed = true; view = p.view;
   if (p.year !== year) setYear(p.year); else draw();
