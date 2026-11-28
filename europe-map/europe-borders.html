@@ -565,6 +565,11 @@ ol.dtl::before { content: ''; position: absolute; left: 5px; top: 10px; bottom: 
 .dev.on .dd { color: var(--now); font-weight: 600; }
 .dbtn .dtt { font-weight: 600; line-height: 1.3; }
 .dbtn .dat { color: var(--muted); font-size: 0.82rem; line-height: 1.3; }
+.dpage { display: flex; flex-direction: column; }
+.dpage .dwhen { color: var(--now); font-weight: 600; font-size: 0.88rem; }
+.deeppanel .dpage h3 { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); margin-top: 2px; }
+.dpage .dwhere { color: var(--muted); font-size: 0.88rem; margin-top: 2px; }
+.dpage .ddet { padding: 12px 0 0; }
 .ddet { padding: 8px 8px 14px; display: flex; flex-direction: column; gap: 9px; }
 .dfig .pic { position: relative; aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden; background: var(--sunk); }
 .dfig .pic button { all: unset; display: block; position: absolute; inset: 0; cursor: zoom-in; }
@@ -2870,31 +2875,20 @@ function deepDetail(e) {
   const wk = e.w ? `<a class="dwiki" href="${wikiHref(e.w)}" target="_blank" rel="noopener">${esc(e.w)} on Wikipedia</a>` : '';
   return `<div class="ddet">${fig}<p class="dx">${esc(e.x)}</p>${ppl}${ms}${wk}</div>`;
 }
+// One page per event (Veda, November 27: "don't try to position content within a timeline. Just have the 16 pages each
+// with just its own content"): Earlier / Later and "4 of 16", then the event alone.
 function renderDeepPanel(scroll) {
-  const ev = DEEP.events, n = ev.length;
-  let h = `<div class="dhead"><div class="dk">Deep dive · mockup</div><h2>${esc(DEEP.title)}, ${esc(DEEP.span)}</h2>` +
-    `<p class="dsub">${n} events from the first season of The Rest Is History’s series. Tap one: the map goes to where it happened, and the borders to its year.</p></div>` +
+  const ev = DEEP.events, n = ev.length, e = ev[deepSel];
+  deepPanel.innerHTML = `<div class="dhead"><div class="dk">Deep dive · mockup</div><h2>${esc(DEEP.title)}, ${esc(DEEP.span)}</h2></div>` +
     `<div class="dstep"><button type="button" data-go="${deepSel - 1}"${deepSel ? '' : ' disabled'}>‹ Earlier</button><span class="num">${deepSel + 1} of ${n}</span>` +
-    `<button type="button" data-go="${deepSel + 1}"${deepSel < n - 1 ? '' : ' disabled'}>Later ›</button></div><ol class="dtl">`;
-  let yr = null;
-  ev.forEach((e, i) => {
-    const y = e.d.slice(0, 4);
-    if (y !== yr) { h += `<li class="dyr">${y}</li>`; yr = y; }
-    const on = i === deepSel;
-    h += `<li class="dev${on ? ' on' : i < deepSel ? ' past' : ''}"><button type="button" class="dbtn" data-i="${i}" aria-expanded="${on}"><span class="dd num">${esc(deepDate(e.d, false))}</span>` +
-      `<span class="dtt">${esc(e.t)}</span><span class="dat">${esc(e.at)}</span></button>${on ? deepDetail(e) : ''}</li>`;
-  });
-  h += `</ol><p class="dcred">Paris in 1791: city blocks and the Seine © ALPAGE: Paul Rouet (Open Database License). Podcast: The Rest Is History, The French Revolution, season 1; the times open its YouTube channel at that moment. Pictures: Wikimedia Commons. Descriptions are our own.</p>`;
-  deepPanel.innerHTML = h;
+    `<button type="button" data-go="${deepSel + 1}"${deepSel < n - 1 ? '' : ' disabled'}>Later ›</button></div>` +
+    `<article class="dpage"><div class="dwhen num">${esc(deepDate(e.d))}</div><h3>${esc(e.t)}</h3><div class="dwhere">${esc(e.at)}</div>${deepDetail(e)}</article>` +
+    `<p class="dcred">Paris in 1791: city blocks and the Seine © ALPAGE: Paul Rouet (Open Database License). Podcast: The Rest Is History, The French Revolution, season 1; the times open its YouTube channel at that moment. Pictures: Wikimedia Commons. Descriptions are our own.</p>`;
   deepPanel.querySelectorAll('[data-go]').forEach(b => b.onclick = () => deepSelect(+b.dataset.go));
-  deepPanel.querySelectorAll('.dbtn').forEach(b => b.onclick = () => { if (+b.dataset.i !== deepSel) deepSelect(+b.dataset.i); });
-  const e = ev[deepSel], pb = deepPanel.querySelector('.dbig');
+  const pb = deepPanel.querySelector('.dbig');
   if (pb && e.pic) pb.onclick = () => { const q = e.pic; openBig(eimgUrl(q, 1280), q[1], q[2], e.t, e.t, `By ${esc(eimgWho(q))}. ${licHtml({ lic: q[4] })}. File: <a href="${commonsUrl(q[0])}" target="_blank" rel="noopener">${esc(q[0])}</a> on Wikimedia Commons.`); };
   deepPanel.querySelectorAll('.dfig .pic img:not(.blur)').forEach(im => im.onerror = () => { const f = im.closest('.dfig'); if (f) f.remove(); });
-  if (scroll && deepSel > 0) {
-    const li = deepPanel.querySelector('.dev.on');
-    if (li) requestAnimationFrame(() => li.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
-  }
+  const sc = deepPanel.closest('.pane'); if (scroll) { deepPanel.scrollTop = 0; if (sc) sc.scrollTop = 0; }      // a new page starts at its top
 }
 async function enterDeep(id) {
   deepBtn.disabled = true;
