@@ -51,12 +51,12 @@ button, select, input { font: inherit; color: inherit; }
 .bar h1 { font-size: 1.12rem; font-weight: 700; white-space: nowrap; flex: none; }
 .bar h1 button { all: unset; cursor: pointer; }
 .bar h1 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
-.bar .back { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 12px 3px 8px; font-size: 0.84rem; font-weight: 600; cursor: pointer; max-width: 40vw; }
+.bar .back { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 12px 3px 8px; font-size: 0.84rem; font-weight: 600; cursor: pointer; max-width: min(40vw, 230px); }
 .bar .back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .back svg { width: 16px; height: 16px; flex: none; }
 .crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; font-size: 0.86rem; color: var(--muted); }
 .crumbs .sep { color: var(--faint); padding: 0 3px; flex: none; }
-.crumbs button { border: 0; background: none; padding: 3px 5px; border-radius: 6px; cursor: pointer; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16em; min-width: 2.5em; }
+.crumbs button { border: 0; background: none; padding: 3px 5px; border-radius: 6px; cursor: pointer; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 13em; min-width: 3em; flex: 0 1 auto; }
 .crumbs button:hover { background: var(--sunk); color: var(--ink); }
 .crumbs button.here { color: var(--ink); font-weight: 600; cursor: default; background: none; }
 .stage { position: relative; overflow: hidden; min-height: 0; }
@@ -1397,7 +1397,7 @@ function loadPeople() {
   }).catch(() => { loadPeople.busy = false; });
 }
 // an open city popup takes in data that has just arrived, without moving
-function refreshCityPop() { if (selCity == null || pop.hidden) return; keepPop = [pop.offsetLeft, pop.offsetTop]; renderPop(); keepPop = null; }
+function refreshCityPop() { if ((selCity == null && !cityStep()) || pop.hidden) return; keepPop = [pop.offsetLeft, pop.offsetTop]; renderPop(); keepPop = null; }
 // a link to the Wikipedia article: t is '' (English, titled like the name), 'Title' (English), 'xx:Title' (no English
 // article: the edition in language xx, marked as such), or null (no article: the Wikidata entry q instead, if known)
 const WIKI_LANG = {fr:'French',de:'German',es:'Spanish',it:'Italian',ru:'Russian',uk:'Ukrainian',be:'Belarusian',pl:'Polish',cs:'Czech',sk:'Slovak',sr:'Serbian',hr:'Croatian',bs:'Bosnian',sl:'Slovene',bg:'Bulgarian',mk:'Macedonian',ro:'Romanian',hu:'Hungarian',el:'Greek',tr:'Turkish',nl:'Dutch',pt:'Portuguese',ca:'Catalan',eu:'Basque',gl:'Galician',sv:'Swedish',da:'Danish',no:'Norwegian',nn:'Norwegian',fi:'Finnish',et:'Estonian',lv:'Latvian',lt:'Lithuanian',ka:'Georgian',hy:'Armenian',az:'Azerbaijani',ar:'Arabic',fa:'Persian',he:'Hebrew',sq:'Albanian',is:'Icelandic',ga:'Irish',cy:'Welsh',lb:'Luxembourgish',mt:'Maltese',eo:'Esperanto',la:'Latin'};
@@ -1593,6 +1593,8 @@ function renderPlacePop(m) {
     const [kind, a, b] = k.split(':'); plItem = kind === 'pl' ? (a === p.id ? null : { pl: a }) : { ci: +a, q: b }; plThread = t;
     keepPop = [pop.offsetLeft, pop.offsetTop]; drawCities(); keepPop = null;
     const nb = pop.classList.contains('psheet') ? pop.querySelector('.sbody') : pop; if (nb) nb.scrollTop = 0;
+    const J = itemInfo(plItem || { pl: p.id });      // and its map opens on the right (Veda, November 27)
+    if (J && liveIdx() >= 0) openItem(liveIdx(), plItem && plItem.ci != null ? { c: plItem.ci, y: J.y, q: plItem.q } : { pl: plItem ? plItem.pl : p.id, y: J.y });
   };
   pop.querySelectorAll('[data-it]').forEach(b => b.onclick = ev => { ev.stopPropagation(); pick(b.dataset.th, b.dataset.it); });
   pop.querySelectorAll('.step').forEach(b => b.onclick = ev => { ev.stopPropagation(); const r = threadItems(b.dataset.th)[+b.dataset.go]; if (r) pick(b.dataset.th, itemKey(r.it)); });
@@ -2079,7 +2081,7 @@ function cityRuns(c) {
   for (let y = Y0; y <= Y1; y++) {
     const u = cityUnit(c, y); if (u === -2) continue;                 // years whose map is still loading
     const h = heldBy(u, y), last = runs[runs.length - 1];
-    if (last && last.b === y - 1 && last.t === h.t && last.by === h.by && last.bg === h.bg) last.b = y; else runs.push({ ...h, a: y, b: y });
+    if (last && last.b === y - 1 && last.t === h.t && last.by === h.by && last.bg === h.bg) last.b = y; else runs.push({ ...h, u, a: y, b: y });
   }
   runsCache[c.i] = { ready, runs }; return runs;
 }
@@ -2345,10 +2347,21 @@ function wireCard(d) {
   root.querySelectorAll('[data-p]').forEach(b => {      // a picture, a holder, a figure or a change: the map goes to its year, and it is picked
     const go = () => {
       const [k, s] = b.dataset.p.split(':'), n = +s;
-      if (k === 'v') { const x = (CVIEWS && CVIEWS[c.i] || [])[n]; if (x) cardJump(d, x.y, () => { cardPick.views = x; }); }
-      else if (k === 'h') { const r = cityRuns(c)[n]; if (r) cardJump(d, r.a < year && year <= r.b ? year : r.a, () => { cardPick.held = n; }); }
-      else if (k === 'f') { const q = c.P[n]; if (q) cardJump(d, q[0], () => { cardPick.pop = { f: n }; }); }
-      else { const q = popChanges(c)[n]; if (q) cardJump(d, q.j, () => { cardPick.pop = { c: n }; }); }
+      // (Veda, November 27: tapping in a pane affects the pane to its right, never the map to its left. The card marks
+      // what was tapped, then slides left and a map of the city in that year opens on the right.)
+      const open = (y, pick) => {
+        if (popIdx() < 0) return cardJump(d, y, pick);
+        cardPickYear = year; for (const k in cardPick) delete cardPick[k]; cardSel = null; if (pick) pick(); cardRefresh();
+        openItem(popIdx(), { c: c.i, y });
+      };
+      if (k === 'v') { const x = (CVIEWS && CVIEWS[c.i] || [])[n]; if (x) open(x.y, () => { cardPick.views = x; }); }
+      else if (k === 'h') {      // a holder: a map of that country opens on the right, centered on it, the city marked (Veda, November 27)
+        const r = cityRuns(c)[n]; if (!r) return; const y = r.a < year && year <= r.b ? year : r.a;
+        if (r.u >= 0 && popIdx() >= 0) { cardPickYear = year; for (const k in cardPick) delete cardPick[k]; cardPick.held = n; cardRefresh(); openItem(popIdx(), { u: r.u, c: c.i, y }); }
+        else open(y, () => { cardPick.held = n; });
+      }
+      else if (k === 'f') { const q = c.P[n]; if (q) open(q[0], () => { cardPick.pop = { f: n }; }); }
+      else { const q = popChanges(c)[n]; if (q) open(q.j, () => { cardPick.pop = { c: n }; }); }
     };
     b.onclick = ev => { if (ev.target.closest('a')) return; ev.stopPropagation(); go(); };
     b.onkeydown = ev => { if (ev.target.closest('a')) return; if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } };
@@ -2384,7 +2397,7 @@ function wireCard(d) {
   if (ei) ei.onerror = () => { const f = ei.closest('.efig'); if (f) f.remove(); };
   const x = root.querySelector('.chead .x'); if (x) x.onclick = ev => { ev.stopPropagation(); closeCard(); };
 }
-function closeCard() { selCity = null; cardSel = null; drawCities(); renderPop(); }
+function closeCard() { if (cityStep()) return go(TRAIL.slice(0, -1)); selCity = null; cardSel = null; drawCities(); renderPop(); }
 // the city's popup: build the card, then place it (on a phone, the sheet) without moving it while the year changes
 function renderCityCard(d) {
   const c = d.c, sr = svg.getBoundingClientRect(), mb = $('mapbox').getBoundingClientRect();
@@ -2521,6 +2534,7 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !bigv.hi
 function renderPop() {
   clearTimeout(popTimer); popTimer = 0;
   if (deepOn) { pop.hidden = true; return; }
+  { const cs = cityStep(); if (cs) return renderCityStep(cs); }      // a city's own pane, opened from another pane
   if (!paneSync()) return;      // the panes follow what is picked on the map: no detail pane for it, nothing to draw
   // (a city or place panned off screen keeps its pane)
   const fu = focusUnit(), d = cityDots.find(d => d.c.i === selCity) || (selCity != null && cityUnit(CITIES[selCity], year) === fu ? { c: CITIES[selCity], p: popAt(CITIES[selCity], year) } : null);
@@ -2916,7 +2930,16 @@ const DETAIL_W = () => Math.round(Math.max(360, Math.min(460, stage.clientWidth 
 const activeMap = () => { for (let i = TRAIL.length - 1; i >= 0; i--) if (TRAIL[i].k === 'map') return i; return -1; };
 // the detail pane right after the active map that draws what is picked on it (the popup's content)
 const liveIdx = () => { const A = activeMap(); return A >= 0 && TRAIL[A + 1] && TRAIL[A + 1].k === 'sel' ? A + 1 : -1; };
-function inPane() { const i = liveIdx(); return i >= 0 && pop.parentNode === TRAIL[i].el; }
+// a city's pane opened from another pane (a city, event or person in the country's pane): it holds the card
+const popIdxOf = t => { const n = t.length; if (n && t[n - 1].k === 'city') return n - 1; const A = activeMapOf(t); return A >= 0 && t[A + 1] && t[A + 1].k === 'sel' ? A + 1 : -1; };
+const popIdx = () => popIdxOf(TRAIL);
+const cityStep = () => { const i = popIdx(); return i >= 0 && TRAIL[i].k === 'city' ? TRAIL[i] : null; };
+function inPane() { const i = popIdx(); return i >= 0 && pop.parentNode === TRAIL[i].el; }
+function renderCityStep(s) {
+  const c = CITIES[s.c]; if (s.pend) { cardPending = s.pend; s.pend = null; }
+  if (pop.parentNode !== s.el) s.el.appendChild(pop);
+  renderCityCard({ c, p: popAt(c, year) });
+}
 let pendCard = null, mapTapped = false;      // a map opened on an event: the city's card opens on that event when the city is tapped
 function saveMap(s) {
   s.st = { year, view: view.slice(), place: place ? { ...place } : null, selCity, selPlace, plItem, plThread, selAlt, popClosed, paneHeld, pendCard };
@@ -2939,7 +2962,7 @@ function snapMap(s) {
 }
 // a still copy of the live detail pane, kept when it slides left beside a new map (its items still open maps)
 function freeze(s) {
-  s.title = liveTitle();
+  s.title = s.k === 'city' ? CITIES[s.c].n : liveTitle();
   s.el.querySelectorAll(':scope > .frozen').forEach(x => x.remove());
   const d = document.createElement('div'); d.className = pop.className + ' frozen'; d.innerHTML = pop.innerHTML; d.scrollTop = 0;
   d.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
@@ -2953,17 +2976,17 @@ function makePane(s) {
 const CARDS = { key: 'keycard', alts: 'altcard', about: 'aboutcard', deep: 'deeppanel' };
 // the map, the popup's content and the cards go into the panes that show them; everything else waits in #hold
 function placeContent() {
-  const A = activeMap(), L = liveIdx(), n = TRAIL.length, two = twoUp();
-  const deepSplit = !two && TRAIL[n - 1] && TRAIL[n - 1].k === 'deep';       // a phone in the deep dive: the map on top of the story
+  const A = activeMap(), L = popIdx(), n = TRAIL.length, two = twoUp();
+  const deepSplit = deepPhone();       // a phone in the deep dive: the map on top of the story
   TRAIL.forEach((s, i) => {
-    if (s.k === 'sel') {
+    if (s.k === 'sel' || s.k === 'city') {
       if (i === L) { s.el.querySelectorAll(':scope > .frozen').forEach(x => x.remove()); if (pop.parentNode !== s.el) s.el.appendChild(pop); }
     } else if (CARDS[s.k]) { const c = $(CARDS[s.k]); if (c.parentNode !== s.el) s.el.appendChild(c); }
-    s.el.classList.toggle('deepsplit', deepSplit && i === n - 1);
+    s.el.classList.toggle('deepsplit', deepSplit && i === n - 2);
   });
   if (L < 0 && pop.parentNode !== hold) { hold.appendChild(pop); pop.hidden = true; }
   for (const k in CARDS) { const c = $(CARDS[k]); if (!TRAIL.some(s => s.k === k) && c.parentNode !== hold) hold.appendChild(c); }
-  const home = deepSplit ? TRAIL[n - 1].el : A >= 0 ? TRAIL[A].el : hold;
+  const home = deepSplit ? TRAIL[n - 2].el : A >= 0 ? TRAIL[A].el : hold;
   if (mapcol.parentNode !== home) {
     if (home !== hold) home.querySelectorAll(':scope > .snap').forEach(x => x.remove());
     home.prepend(mapcol);
@@ -2971,12 +2994,15 @@ function placeContent() {
 }
 // positions: the visible steps share the width (a map and a detail pane: the pane DETAIL_W wide; two detail panes:
 // half each); steps behind sit off screen to the left; steps that leave slide out to the right
+const deepPhone = () => !twoUp() && TRAIL.length >= 2 && !!TRAIL[TRAIL.length - 1].deep;
+const firstVisible = () => { const n = TRAIL.length; return twoUp() ? Math.max(0, n - 2) : deepPhone() ? n - 2 : n - 1; };
 function layout(animate, leaving = []) {
-  const W = stage.clientWidth, n = TRAIL.length, two = twoUp(), DW = DETAIL_W();
-  const first = two ? Math.max(0, n - 2) : n - 1, vis = TRAIL.slice(first);
+  const W = stage.clientWidth, n = TRAIL.length, two = twoUp(), DW = DETAIL_W(), dp = deepPhone();
+  const first = firstVisible(), vis = dp ? [TRAIL[n - 2]] : TRAIL.slice(first);
   const ws = vis.length === 1 ? [W] : vis[0].k === 'map' ? [W - DW, DW] : vis[1].k === 'map' ? [DW, W - DW] : [W / 2, W / 2];
   const pos = []; let x = 0;
   vis.forEach((s, j) => { pos[first + j] = [x, ws[j]]; x += ws[j]; });
+  if (dp) pos[n - 1] = [W, W];
   let lx = 0; for (let i = first - 1; i >= 0; i--) { const w = !two ? W : TRAIL[i].k === 'map' ? W - DW : DW; lx -= w; pos[i] = [lx, w]; }
   const motion = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   TRAIL.forEach((s, i) => {
@@ -2984,7 +3010,7 @@ function layout(animate, leaving = []) {
     if (!el.dataset.placed) { el.classList.add('instant'); el.style.width = w + 'px'; el.style.transform = `translateX(${motion ? W : px}px)`; void el.offsetWidth; el.dataset.placed = '1'; }
     el.classList.toggle('instant', !motion);
     el.style.width = w + 'px'; el.style.transform = `translateX(${px}px)`;
-    el.classList.toggle('first', px <= 0); el.inert = i < first; s.on = i >= first;
+    el.classList.toggle('first', px <= 0); el.inert = i < first || (dp && i === n - 1); s.on = i >= first;
   });
   let rx = W;
   leaving.forEach(s => {
@@ -2998,6 +3024,7 @@ function layout(animate, leaving = []) {
 // go to a new trail. Steps kept from the old one keep their panes; a map step that becomes the one on screen gets the
 // map back with its year, view and highlight. quiet: the caller draws the detail itself.
 function go(next, opts = {}) {
+  if (next.length > 1 && next[next.length - 1].k === 'deep') next = next.slice(0, -1);      // the deep dive's story never stands without its map
   const prev = TRAIL;
   let k = 0; while (k < prev.length && k < next.length && prev[k] === next[k]) k++;
   if (k === prev.length && k === next.length) return;
@@ -3010,7 +3037,8 @@ function go(next, opts = {}) {
   if (last && last.k === 'map' && prev[prev.indexOf(last) + 1] && prev[prev.indexOf(last) + 1].k === 'sel') {
     Object.assign(last.st, { selCity: null, selPlace: null, plItem: null, popClosed: true });
   }
-  if (oldLive && pop.parentNode === oldLive.el && next.includes(oldLive) && next.indexOf(oldLive) !== activeMapOf(next) + 1) freeze(oldLive);
+  const oldP = popIdx() >= 0 ? prev[popIdx()] : null;      // the pane holding the popup's content keeps a still copy when another takes it
+  if (oldP && pop.parentNode === oldP.el && next.includes(oldP) && popIdxOf(next) !== next.indexOf(oldP)) freeze(oldP);
   TRAIL = next;
   next.forEach(s => { if (!s.el) makePane(s); });
   const A = activeMap(), newMap = A >= 0 ? TRAIL[A] : null;
@@ -3044,13 +3072,14 @@ function liveTitle() {
 }
 function stepTitle(s) {
   if (s.k === 'map') return s.title || 'Map';
-  if (s.k === 'sel') return TRAIL[liveIdx()] === s ? liveTitle() : s.title || 'Details';
+  if (s.k === 'sel') return TRAIL[liveIdx()] === s && popIdx() === liveIdx() ? liveTitle() : s.title || 'Details';
+  if (s.k === 'city') return CITIES[s.c].n;
   return { key: 'Key', alts: 'Other borders', about: 'About', deep: 'The French Revolution' }[s.k] || '';
 }
 // the bar: back (when a step is off screen to the left: it names that step) and the trail, each step a button
 const crumbs = $('crumbs'), backBtn = $('back');
 function renderCrumbs() {
-  const n = TRAIL.length, first = twoUp() ? Math.max(0, n - 2) : n - 1;
+  const n = TRAIL.length, first = firstVisible();
   backBtn.hidden = first < 1; document.body.classList.toggle('backon', first >= 1); $('backlabel').textContent = first >= 1 ? stepTitle(TRAIL[first - 1]) : '';
   let idx = TRAIL.map((s, i) => i);
   if (n > 5) idx = [0, -1, ...idx.slice(-3)];
@@ -3061,7 +3090,7 @@ function renderCrumbs() {
 }
 crumbs.addEventListener('click', e => {
   const b = e.target.closest('[data-ci]'); if (!b) return;
-  const i = +b.dataset.ci; if (i === TRAIL.length - 1) return;
+  const i = +b.dataset.ci; if (i === TRAIL.length - 1 || TRAIL[i].k === 'deep') return;
   go(TRAIL.slice(0, i + 1));
 });
 // back: one step. Closing the map's own detail pane is done the way its × does it (a city closes to its country).
@@ -3071,8 +3100,7 @@ function goBack() {
   go(TRAIL.slice(0, -1));
 }
 backBtn.onclick = () => {
-  const n = TRAIL.length, first = twoUp() ? Math.max(0, n - 2) : n - 1;
-  if (twoUp()) go(TRAIL.slice(0, first)); else goBack();      // wide: bring the step named back into view
+  goBack();      // one step: the step named comes back into view
 };
 document.querySelector('.bar h1').addEventListener('click', () => { if (TRAIL.length > 1) go(TRAIL.slice(0, 1)); });
 document.querySelector('.bar h1').style.cursor = 'pointer';
@@ -3117,6 +3145,10 @@ function pointIn(u, y) {
   return null;
 }
 async function openItem(i, it) {
+  if (it.cp != null) {
+    const e = it.q && CEV ? (CEV[it.cp] || []).find(e => e.q === it.q) : null;
+    return go(TRAIL.slice(0, i + 1).concat([{ k: 'city', c: it.cp, pend: e ? { tab: 'ev', e } : null }]));
+  }
   const y = Math.max(Y0, Math.min(Y1, it.y)), E = eraOf(y);
   if (!E.ready) { loadEra(E); try { await E.loading; } catch (e) { return; } if (!E.ready) return; }
   const st = { year: y, view: view.slice(), place: null, selCity: null, selPlace: null, plItem: null, plThread: null, selAlt: null, popClosed: true, paneHeld: true, pendCard: null };
@@ -3124,6 +3156,9 @@ async function openItem(i, it) {
   if (it.alt != null) {      // another source's border: outlined, the map fitted to it
     const a = ALTS[it.alt]; if (!a || !a.f) return;
     st.selAlt = a.i; title = `${altTitle(a)}, ${y}`; fit = () => fitBox(a.f.bb);
+  } else if (it.u != null && it.c != null) {      // a city's holder: the country centered, the city marked
+    const c = CITIES[it.c]; st.place = { x: c.x, y: c.y, city: c.i }; st.selCity = c.i; title = `${stateName(it.u, y)}, ${y}`;
+    fit = () => fitUnit(it.u);
   } else if (it.c != null) {
     const c = CITIES[it.c]; st.place = { x: c.x, y: c.y, city: c.i }; st.selCity = c.i; title = `${c.n}, ${y}`;
     if (it.q && CEV) { const e = (CEV[c.i] || []).find(e => e.q === it.q); if (e) st.pendCard = { tab: 'ev', e }; }
@@ -3201,7 +3236,7 @@ function sizeChart(u, sp) {
   let d = `M0,${H}`; vals.forEach((v, i) => d += `L${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`); d += `L${W},${H}Z`;
   const yi = year - sp.a, nx = xOf(yi), big = vals.indexOf(mx) + sp.a;
   return `<div class="cps"><h3>Size on the map</h3><svg class="csize" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-a="${sp.a}" data-b="${sp.b}" role="img" aria-label="Area from ${sp.a} to ${sp.b}"><path d="${d}"/><line x1="${nx}" x2="${nx}" y1="0" y2="${H}"/></svg>` +
-    `<div class="caxis num"><span>${sp.a}</span><span>${sp.b}</span></div><p class="cnote">${fmt(round3((AREA[year] || {})[u] || 0))} km² in ${year}; largest ${fmt(round3(mx))} km² (${big}). Tap the chart to move the map's year.</p></div>`;
+    `<div class="caxis num"><span>${sp.a}</span><span>${sp.b}</span></div><p class="cnote">${fmt(round3((AREA[year] || {})[u] || 0))} km² in ${year}; largest ${fmt(round3(mx))} km² (${big}). Tap the chart for the map in that year.</p></div>`;
 }
 function cpList(title, rows, more) {
   if (!rows.length) return '';
@@ -3223,19 +3258,19 @@ function countryPaneHtml(u) {
   h += sizeChart(u, sp);
   // largest cities in the map's year
   const cs = CITIES.filter(c => cityUnit(c, year) === u).map(c => ({ c, p: popAt(c, year) })).filter(x => x.p.k === 'fig' || x.p.k === 'est').sort((p, q) => q.p.v - p.p.v).slice(0, 8);
-  h += cpList(`Largest cities in ${year}`, cs.map(({ c, p }) => `<li${itemAttr({ c: c.i, y: year })}><span class="ct">${esc(c.n)}</span><span class="cm num">${p.k === 'fig' ? fmt(p.v) : 'about ' + fmt(round3(p.v))}</span></li>`));
+  h += cpList(`Largest cities in ${year}`, cs.map(({ c, p }) => `<li${itemAttr({ cp: c.i })}><span class="ct">${esc(c.n)}</span><span class="cm num">${p.k === 'fig' ? fmt(p.v) : 'about ' + fmt(round3(p.v))}</span></li>`));
   // events in its cities while it existed
   if (!P.events) { loadEvents(); h += `<div class="cps"><h3>Events</h3>${wait}</div>`; }
   else {
     const N = cpMore.ev === u ? 60 : 10, top = P.events.slice(0, N).sort((p, q) => p.y - q.y || q.sl - p.sl);
-    h += cpList(`Events, ${sp.a}–${sp.b === Y1 ? 'today' : sp.b}`, top.map(e => `<li${itemAttr({ c: e.ci, y: e.y, q: e.q })}><span class="cy num">${evSpan(e)}</span>${cico(evKind(e))}<span class="ct">${esc(e.n)}<span class="cin">${esc(CITIES[e.ci].n)}</span></span></li>`),
+    h += cpList(`Events, ${sp.a}–${sp.b === Y1 ? 'today' : sp.b}`, top.map(e => `<li${itemAttr({ cp: e.ci, q: e.q })}><span class="cy num">${evSpan(e)}</span>${cico(evKind(e))}<span class="ct">${esc(e.n)}<span class="cin">${esc(CITIES[e.ci].n)}</span></span></li>`),
       P.events.length > N ? `<button type="button" class="cmore" data-more="ev">All ${Math.min(60, P.events.length)} best known</button>` : '');
   }
   // people born in its cities while it existed
   if (!P.people) { loadPeople(); h += `<div class="cps"><h3>People born here</h3>${wait}</div>`; }
   else {
     const N = cpMore.pp === u ? 60 : 10, top = P.people.slice(0, N).sort((p, q) => p.b - q.b);
-    h += cpList(`People born here, ${sp.a}–${sp.b === Y1 ? 'today' : sp.b}`, top.map(p => `<li${itemAttr({ c: p.ci, y: p.b })}><span class="cy num">${p.b}${p.d ? '–' + p.d : ''}</span><span class="ct">${esc(p.n)}<span class="cin">${p.role ? esc(p.role) + ' · ' : ''}born in ${esc(CITIES[p.ci].n)}</span></span>${wikiLink(p.n, p.t, p.q, '<span aria-hidden="true">↗</span><span class="sr">Wikipedia</span>')}</li>`),
+    h += cpList(`People born here, ${sp.a}–${sp.b === Y1 ? 'today' : sp.b}`, top.map(p => `<li${itemAttr({ cp: p.ci })}><span class="cy num">${p.b}${p.d ? '–' + p.d : ''}</span><span class="ct">${esc(p.n)}<span class="cin">${p.role ? esc(p.role) + ' · ' : ''}born in ${esc(CITIES[p.ci].n)}</span></span>${wikiLink(p.n, p.t, p.q, '<span aria-hidden="true">↗</span><span class="sr">Wikipedia</span>')}</li>`),
       P.people.length > N ? `<button type="button" class="cmore" data-more="pp">All ${Math.min(60, P.people.length)} best known</button>` : '');
   }
   // landmarks (France and Poland so far, on the test copy)
@@ -3255,14 +3290,17 @@ function renderCountryPane(u) {
   pop.querySelector('.x').onclick = ev => { ev.stopPropagation(); popClosed = true; renderPop(); };
   const fb = pop.querySelector('button.flag'); if (fb) fb.onclick = ev => { ev.stopPropagation(); openFlag(+fb.dataset.i, pop.querySelector('.nm span').textContent); };
   const ch = pop.querySelector('.csize');
-  if (ch) ch.onclick = ev => { const r = ch.getBoundingClientRect(), a = +ch.dataset.a, b = +ch.dataset.b; stop(); setYear(Math.round(a + (ev.clientX - r.left) / r.width * (b - a))); };
+  if (ch) ch.onclick = ev => { const r = ch.getBoundingClientRect(), a = +ch.dataset.a, b = +ch.dataset.b; openItem(liveIdx(), { u, y: Math.round(a + (ev.clientX - r.left) / r.width * (b - a)) }); };
   pop.querySelectorAll('[data-more]').forEach(b => b.onclick = ev => { ev.stopPropagation(); cpMore[b.dataset.more] = u; renderPop(); });
 }
 
 // the deep dive is a pane beside the map (the button in the bar opens and closes it)
+// the story pane, then its own map on its right: tapping an event changes the map to its right (Veda, November 27)
 async function openDeep(id) {
   const A = activeMap(); if (A < 0) return;
-  go(TRAIL.slice(0, A + 1).concat([{ k: 'deep' }]), { quiet: true });
+  saveMap(TRAIL[A]);
+  const mapD = { k: 'map', title: 'Map', deep: true, st: { ...TRAIL[A].st, view: view.slice(), fit: null } };
+  go(TRAIL.slice(0, A + 1).concat([{ k: 'deep' }, mapD]), { quiet: true });
   await enterDeep(id); renderCrumbs();
   if (!deepOn) { const i = TRAIL.findIndex(s => s.k === 'deep'); if (i >= 0) go(TRAIL.slice(0, i)); }
 }
